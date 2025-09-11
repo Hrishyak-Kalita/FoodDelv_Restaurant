@@ -1,0 +1,65 @@
+/* RestaurantHome.css */
+
+.home {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 80vh;
+  padding: 2rem;
+  text-align: center;
+  background:white;
+  font-family: 'Arial', sans-serif;
+  .btn-box
+{
+   
+}
+}
+
+.home h1 {
+  font-size: 2.5rem;
+  color: #333;
+  margin-bottom: 1rem;
+}
+
+.home p {
+  font-size: 1.2rem;
+  color: #666;
+  margin-bottom: 2rem;
+  max-width: 600px;
+}
+
+
+
+.home button {
+  padding: 0.75rem 1.5rem;
+  font-size: 1rem;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  background-color: #ff6b6b;
+  color: white;
+  margin: 0.75rem;
+}
+
+.home button:hover {
+  background-color: #ff4c4c;
+}
+
+@media (max-width: 600px) {
+  .home h1 {
+    font-size: 2rem;
+  }
+
+  .home p {
+    font-size: 1rem;
+  }
+
+
+  .home button {
+        flex-direction: column;
+
+    width: 100%;
+  }
+}
