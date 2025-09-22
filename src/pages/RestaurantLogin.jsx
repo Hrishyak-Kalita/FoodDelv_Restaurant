@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useRestaurant } from "../contexts/RestaurantContext";
+import { useRestaurant } from "../context/RestaurantContext";
 
 function RestaurantLogin() {
   const { login } = useRestaurant();
@@ -14,11 +14,13 @@ function RestaurantLogin() {
     setError(""); // reset previous error
     try {
       await login(email.trim(), password);
-      navigate("/restaurant-dashboard");
+      navigate("/");
     } catch (err) {
       // Firebase auth errors
       if (err.code === "auth/user-not-found") {
-        setError("No restaurant account found with this email. Please sign up first.");
+        setError(
+          "No restaurant account found with this email. Please sign up first."
+        );
       } else if (err.code === "auth/wrong-password") {
         setError("Incorrect password. Please try again.");
       } else if (err.code === "auth/invalid-email") {
@@ -30,38 +32,52 @@ function RestaurantLogin() {
   };
 
   return (
-    <div className="auth-container">
-      <h2>Restaurant Login</h2>
-      <form onSubmit={handleLogin}>
-        <input
-          type="email"
-          placeholder="Email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-        />
-        <input
-          type="password"
-          placeholder="Password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          required
-        />
-        <button type="submit">Login</button>
-      </form>
+    <div className="min-h-screen flex items-center justify-center bg-gray-100 px-4">
+      <div className="w-full max-w-md bg-white rounded-lg shadow-lg p-6 sm:p-8">
+        <h2 className="text-2xl sm:text-3xl font-bold mb-6 text-center text-gray-800">
+          Restaurant Login
+        </h2>
 
-      {error && <p style={{ color: "red" }}>{error}</p>}
+        <form onSubmit={handleLogin} className="space-y-4">
+          <input
+            type="email"
+            placeholder="Email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+          />
+          <input
+            type="password"
+            placeholder="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+          />
+          <button
+            type="submit"
+            className="w-full bg-blue-500 text-white py-2 rounded-lg hover:bg-blue-600 transition"
+          >
+            Login
+          </button>
+        </form>
 
-      <p>
-        Don’t have an account?{" "}
-        <button
-          type="button"
-          className="link-button"
-          onClick={() => navigate("/signup")}
-        >
-          Sign Up
-        </button>
-      </p>
+        {error && (
+          <p className="text-red-500 text-sm mt-3 text-center">{error}</p>
+        )}
+
+        <p className="text-center text-gray-600 mt-4 text-sm sm:text-base">
+          Don’t have an account?{" "}
+          <button
+            type="button"
+            className="text-blue-500 hover:underline"
+            onClick={() => navigate("/signup")}
+          >
+            Sign Up
+          </button>
+        </p>
+      </div>
     </div>
   );
 }

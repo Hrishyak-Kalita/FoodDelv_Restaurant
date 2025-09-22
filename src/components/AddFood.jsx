@@ -2,16 +2,20 @@ import { useState, useEffect } from "react";
 import {
   collection,
   addDoc,
+  doc,
+  getDoc,
+  onSnapshot,
+  updateDoc,
+  deleteDoc,
   query,
   where,
-  onSnapshot,
-  doc,
-  deleteDoc,
-  updateDoc,
 } from "firebase/firestore";
 import { db, auth } from "../firebase";
+import { useRestaurant } from "../context/RestaurantContext";
+import { useNavigate } from "react-router-dom";
 
 export default function AddFood() {
+  const { restaurant } = useRestaurant();
   const [foodForm, setFoodForm] = useState({
     name: "",
     description: "",
@@ -24,19 +28,22 @@ export default function AddFood() {
   const [myFoodItems, setMyFoodItems] = useState([]);
   const [loading, setLoading] = useState(false);
   const [editingFood, setEditingFood] = useState(null);
+  const navigate = useNavigate();
 
-  // Cloudinary configuration
+  // Cloudinary config
   const CLOUDINARY_CLOUD_NAME = "dttau3ddh";
   const CLOUDINARY_UPLOAD_PRESET = "Food_Preset";
 
+  // If restaurant is not approved, prevent adding foods
   useEffect(() => {
-    const user = auth.currentUser;
-    if (!user) return;
+    if (!restaurant || !restaurant.approved) return;
 
-    // Listen to restaurant's food items
-    const foodQuery = collection(db, "restaurants", user.uid, "foods");
+    const foodsQuery = query(
+      collection(db, "foods"),
+      where("restaurantId", "==", restaurant.uid)
+    );
 
-    const unsubscribe = onSnapshot(foodQuery, (snapshot) => {
+    const unsubscribe = onSnapshot(foodsQuery, (snapshot) => {
       const foods = snapshot.docs.map((doc) => ({
         id: doc.id,
         ...doc.data(),
@@ -45,7 +52,7 @@ export default function AddFood() {
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [restaurant]);
 
   const uploadImageToCloudinary = async (file) => {
     const formData = new FormData();
@@ -53,25 +60,16 @@ export default function AddFood() {
     formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
     formData.append("folder", "food_images");
 
-    try {
-      const response = await fetch(
-        `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`,
-        {
-          method: "POST",
-          body: formData,
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error("Failed to upload image to Cloudinary");
+    const response = await fetch(
+      `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`,
+      {
+        method: "POST",
+        body: formData,
       }
-
-      const data = await response.json();
-      return data.secure_url;
-    } catch (error) {
-      console.error("Cloudinary upload error:", error);
-      throw error;
-    }
+    );
+    if (!response.ok) throw new Error("Failed to upload image");
+    const data = await response.json();
+    return data.secure_url;
   };
 
   const handleInputChange = (e) => {
@@ -88,34 +86,39 @@ export default function AddFood() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const user = auth.currentUser;
-    if (!user) return;
+    if (!restaurant || !restaurant.approved) {
+      alert("You need to be a verified restaurant to add food!");
+      return;
+    }
+
+    // Ensure restaurant has at least basic address fields
+    if (!restaurant.address || !restaurant.city || !restaurant.pin) {
+      alert(
+        "Your restaurant profile must have a valid complete address before adding food!"
+      );
+      return;
+    }
 
     setLoading(true);
 
     try {
-      // Validation
       if (!foodForm.name || !foodForm.price || !foodForm.category) {
         alert("Please fill in all required fields");
+        setLoading(false);
         return;
       }
 
       if (isNaN(foodForm.price) || parseFloat(foodForm.price) <= 0) {
         alert("Please enter a valid price");
+        setLoading(false);
         return;
       }
 
-      let imageUrl = "";
+      let imageUrl = editingFood?.imageUrl || "";
+      if (foodImage) imageUrl = await uploadImageToCloudinary(foodImage);
 
-      // Upload image if provided
-      if (foodImage) {
-        try {
-          imageUrl = await uploadImageToCloudinary(foodImage);
-        } catch (error) {
-          alert("Failed to upload image. Please try again.");
-          return;
-        }
-      }
+      // Construct full location string
+      const locationString = `${restaurant.address}, ${restaurant.city} - ${restaurant.pin}`;
 
       const foodData = {
         name: foodForm.name,
@@ -124,53 +127,48 @@ export default function AddFood() {
         category: foodForm.category,
         isVeg: foodForm.isVeg,
         isAvailable: foodForm.isAvailable,
-        imageUrl: imageUrl,
-        restaurantId: user.uid,
-        createdAt: new Date(),
+        imageUrl,
+        restaurantId: restaurant.uid,
+        restaurantName: restaurant.name || "Unnamed Restaurant",
+        restaurantLocation: locationString, // full address
         updatedAt: new Date(),
       };
 
       if (editingFood) {
-        // Update existing food item
-        await updateDoc(
-          doc(db, "restaurants", user.uid, "foods", editingFood.id),
-          {
-            ...foodData,
-            updatedAt: new Date(),
-          }
-        );
-
+        await updateDoc(doc(db, "foods", editingFood.id), foodData);
+        alert("Food item updated!");
         setEditingFood(null);
-        alert("Food item updated successfully!");
       } else {
-        // Add new food item
-        await addDoc(
-          collection(db, "restaurants", user.uid, "foods"),
-          foodData
-        );
-        alert("Food item added successfully!");
+        await addDoc(collection(db, "foods"), {
+          ...foodData,
+          createdAt: new Date(),
+        });
+        alert("Food item added!");
       }
 
-      // Reset form
-      setFoodForm({
-        name: "",
-        description: "",
-        price: "",
-        category: "",
-        isVeg: true,
-        isAvailable: true,
-      });
-      setFoodImage(null);
-
-      // Reset file input
-      const fileInput = document.querySelector('input[type="file"]');
-      if (fileInput) fileInput.value = "";
-    } catch (error) {
-      console.error("Error saving food item:", error);
-      alert("Failed to save food item. Please try again.");
+      resetForm();
+    } catch (err) {
+      console.error("Error saving food item:", err);
+      alert("Failed to save food. See console.");
     } finally {
       setLoading(false);
     }
+  };
+
+  const resetForm = () => {
+    setFoodForm({
+      name: "",
+      description: "",
+      price: "",
+      category: "",
+      isVeg: true,
+      isAvailable: true,
+    });
+    setFoodImage(null);
+    setEditingFood(null);
+
+    const fileInput = document.querySelector('input[type="file"]');
+    if (fileInput) fileInput.value = "";
   };
 
   const handleEdit = (food) => {
@@ -187,223 +185,238 @@ export default function AddFood() {
   };
 
   const handleDelete = async (foodId) => {
-    if (window.confirm("Are you sure you want to delete this food item?")) {
-      try {
-        await deleteDoc(doc(db, "restaurants", user.uid, "foods", foodId));
-        alert("Food item deleted successfully!");
-      } catch (error) {
-        console.error("Error deleting food item:", error);
-        alert("Failed to delete food item. Please try again.");
-      }
+    if (!window.confirm("Delete this food item?")) return;
+    try {
+      await deleteDoc(doc(db, "foods", foodId));
+      alert("Deleted successfully!");
+    } catch (err) {
+      console.error("Delete error:", err);
+      alert("Failed to delete food");
     }
   };
 
   const toggleAvailability = async (food) => {
     try {
-      await updateDoc(doc(db, "restaurants", user.uid, "foods", food.id), {
-  isAvailable: !food.isAvailable,
-  updatedAt: new Date()
-});
-
-    } catch (error) {
-      console.error("Error updating availability:", error);
-      alert("Failed to update availability. Please try again.");
+      await updateDoc(doc(db, "foods", food.id), {
+        isAvailable: !food.isAvailable,
+        updatedAt: new Date(),
+      });
+    } catch (err) {
+      console.error("Availability toggle error:", err);
+      alert("Failed to update availability");
     }
   };
 
-  const cancelEdit = () => {
-    setEditingFood(null);
-    setFoodForm({
-      name: "",
-      description: "",
-      price: "",
-      category: "",
-      isVeg: true,
-      isAvailable: true,
-    });
-    setFoodImage(null);
-  };
+  if (!restaurant) return <p className="text-center mt-10">Loading...</p>;
+  if (!restaurant.approved)
+    return (
+      <div className="max-w-xl mx-auto p-6 bg-yellow-50 rounded-2xl shadow mt-10 text-center">
+        <h2 className="text-xl font-bold mb-4">Complete Your Profile</h2>
+        <p className="text-gray-700 mb-4">
+          Your account is under verification. Once verified, you can add food
+          and receive orders.
+        </p>
+        <button
+          onClick={() => navigate("/restaurant-dashboard/edit-profile")}
+          className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded"
+        >
+          Complete Profile
+        </button>
+      </div>
+    );
 
   return (
-    <div className="add-food-container">
-      <div className="add-food-form">
-        <h2>{editingFood ? "Edit Food Item" : "Add New Food Item"}</h2>
-
-        <form onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label htmlFor="name">Food Name *</label>
+    <div className="max-w-6xl mx-auto px-4 py-6">
+      {/* Add / Edit Form */}
+      <div className="bg-white p-6 rounded-2xl shadow-md">
+        <h2 className="text-2xl font-bold mb-4">
+          {editingFood ? "Edit Food Item" : "Add New Food Item"}
+        </h2>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {" "}
+          {/* Name */}{" "}
+          <div>
+            {" "}
+            <label className="block text-sm font-medium">
+              Food Name *
+            </label>{" "}
             <input
               type="text"
-              id="name"
               name="name"
               value={foodForm.name}
               onChange={handleInputChange}
-              placeholder="e.g., Butter Chicken"
+              className="mt-1 block w-full border rounded-md p-2"
               required
-            />
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="description">Description</label>
+            />{" "}
+          </div>{" "}
+          {/* Description */}{" "}
+          <div>
+            {" "}
+            <label className="block text-sm font-medium">
+              Description
+            </label>{" "}
             <textarea
-              id="description"
               name="description"
               value={foodForm.description}
               onChange={handleInputChange}
-              placeholder="Describe your food item..."
+              className="mt-1 block w-full border rounded-md p-2"
               rows="3"
-            />
-          </div>
-
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="price">Price (₹) *</label>
+            />{" "}
+          </div>{" "}
+          <div className="grid grid-cols-[auto,1fr] gap-4 items-end">
+            {/* Price */}
+            <div>
+              <label className="block text-sm font-medium">Price (₹) *</label>
               <input
                 type="number"
-                id="price"
                 name="price"
                 value={foodForm.price}
                 onChange={handleInputChange}
-                placeholder="0.00"
+                className="mt-1 block w-24 border rounded-md p-2"
                 min="0"
                 step="0.01"
                 required
               />
             </div>
 
-            <div className="form-group">
-              <label htmlFor="category">Category *</label>
+            {/* Category */}
+            <div>
+              <label className="block text-sm font-medium">Category *</label>
               <select
-                id="category"
                 name="category"
                 value={foodForm.category}
                 onChange={handleInputChange}
+                className="mt-1 block w-full border rounded-md p-2"
                 required
               >
-                <option value="">Select Category</option>
-                <option value="appetizers">Appetizers</option>
-                <option value="main-course">Main Course</option>
-                <option value="desserts">Desserts</option>
-                <option value="beverages">Beverages</option>
-                <option value="snacks">Snacks</option>
-                <option value="chinese">Chinese</option>
-                <option value="indian">Indian</option>
-                <option value="continental">Continental</option>
+                <option value="">Select a category</option>
+                <option value="starter">Starter</option>
+                <option value="appetizers">Appetizers</option>{" "}
+                <option value="main-course">Main Course</option>{" "}
+                <option value="desserts">Desserts</option>{" "}
+                <option value="beverages">Beverages</option>{" "}
+                <option value="snacks">Snacks</option>{" "}
+                <option value="chinese">Chinese</option>{" "}
+                <option value="indian">Indian</option>{" "}
+                <option value="continental">Continental</option>{" "}
               </select>
             </div>
           </div>
-
-          <div className="form-group">
-            <label htmlFor="foodImage">Food Image</label>
+          {/* Image */}{" "}
+          <div>
+            {" "}
+            <label className="block text-sm font-medium">Food Image</label>{" "}
             <input
               type="file"
-              id="foodImage"
               accept="image/*"
               onChange={handleImageChange}
-            />
-          </div>
-
-          <div className="checkbox-group">
-            <label className="checkbox-label">
+              className="mt-1"
+            />{" "}
+            {editingFood?.imageUrl && !foodImage && (
+              <p className="text-xs text-gray-500 mt-1">
+                {" "}
+                Current image will be kept if you don’t upload a new one{" "}
+              </p>
+            )}{" "}
+          </div>{" "}
+          {/* Checkboxes */}{" "}
+          <div className="flex items-center space-x-4">
+            {" "}
+            <label className="flex items-center space-x-2">
+              {" "}
               <input
                 type="checkbox"
                 name="isVeg"
                 checked={foodForm.isVeg}
                 onChange={handleInputChange}
-              />
-              Vegetarian
-            </label>
-
-            <label className="checkbox-label">
+              />{" "}
+              <span>Vegetarian</span>{" "}
+            </label>{" "}
+            <label className="flex items-center space-x-2">
+              {" "}
               <input
                 type="checkbox"
                 name="isAvailable"
                 checked={foodForm.isAvailable}
                 onChange={handleInputChange}
-              />
-              Available
-            </label>
-          </div>
-
-          <div className="form-actions">
-            <button type="submit" disabled={loading}>
-              {loading ? "Saving..." : editingFood ? "Update Food" : "Add Food"}
-            </button>
+              />{" "}
+              <span>Available</span>{" "}
+            </label>{" "}
+          </div>{" "}
+          {/* Buttons */}{" "}
+          <div className="flex space-x-4">
+            {" "}
+            <button
+              type="submit"
+              disabled={loading}
+              className="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded"
+            >
+              {" "}
+              {loading
+                ? "Saving..."
+                : editingFood
+                ? "Update Food"
+                : "Add Food"}{" "}
+            </button>{" "}
             {editingFood && (
-              <button type="button" onClick={cancelEdit} className="cancel-btn">
-                Cancel
+              <button
+                type="button"
+                onClick={resetForm}
+                className="bg-gray-300 hover:bg-gray-400 px-4 py-2 rounded"
+              >
+                {" "}
+                Cancel{" "}
               </button>
-            )}
-          </div>
+            )}{" "}
+          </div>{" "}
         </form>
       </div>
 
-      <div className="my-foods">
-        <h2>My Food Items ({myFoodItems.length})</h2>
-
+      {/* My Foods */}
+      <div className="mt-8">
+        <h2 className="text-xl font-bold mb-4">
+          My Food Items ({myFoodItems.length})
+        </h2>
         {myFoodItems.length === 0 ? (
-          <div className="empty-state">
-            <p>No food items added yet. Add your first food item above!</p>
-          </div>
+          <p className="text-gray-500">No foods added yet.</p>
         ) : (
-          <div className="food-grid">
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {myFoodItems.map((food) => (
               <div
                 key={food.id}
-                className={`food-card ${
-                  !food.isAvailable ? "unavailable" : ""
+                className={`p-4 rounded-2xl shadow-md flex flex-col justify-between bg-white ${
+                  !food.isAvailable ? "opacity-60" : ""
                 }`}
               >
                 {food.imageUrl && (
-                  <div className="food-image">
-                    <img src={food.imageUrl} alt={food.name} />
-                  </div>
+                  <img
+                    src={food.imageUrl}
+                    alt={food.name}
+                    className="w-full h-40 object-cover rounded-md mb-2"
+                  />
                 )}
-
-                <div className="food-info">
-                  <div className="food-header">
-                    <h3>{food.name}</h3>
-                    <div className="food-badges">
-                      {food.isVeg && <span className="veg-badge">🟢 VEG</span>}
-                      {!food.isVeg && (
-                        <span className="non-veg-badge">🔴 NON-VEG</span>
-                      )}
-                    </div>
-                  </div>
-
-                  {food.description && (
-                    <p className="food-description">{food.description}</p>
-                  )}
-
-                  <div className="food-details">
-                    <span className="price">₹{food.price}</span>
-                    <span className="category">{food.category}</span>
-                  </div>
-
-                  <div className="food-status">
-                    <span
-                      className={`status ${
-                        food.isAvailable ? "available" : "unavailable"
-                      }`}
-                    >
-                      {food.isAvailable ? "✅ Available" : "❌ Unavailable"}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="food-actions">
+                <h3 className="font-semibold">{food.name}</h3>
+                <p className="text-sm text-gray-600">{food.description}</p>
+                <p className="text-xs text-gray-500 mt-1">
+                  {food.restaurantName} • {food.restaurantLocation}
+                </p>
+                <p className="font-bold text-red-500 mt-2">₹{food.price}</p>
+                <div className="mt-2 flex space-x-2">
                   <button
                     onClick={() => toggleAvailability(food)}
-                    className="toggle-btn"
+                    className="bg-blue-500 hover:bg-blue-600 text-white px-2 py-1 rounded text-xs"
                   >
                     {food.isAvailable ? "Mark Unavailable" : "Mark Available"}
                   </button>
-                  <button onClick={() => handleEdit(food)} className="edit-btn">
+                  <button
+                    onClick={() => handleEdit(food)}
+                    className="bg-yellow-400 hover:bg-yellow-500 text-white px-2 py-1 rounded text-xs"
+                  >
                     Edit
                   </button>
                   <button
                     onClick={() => handleDelete(food.id)}
-                    className="delete-btn"
+                    className="bg-red-500 hover:bg-red-600 text-white px-2 py-1 rounded text-xs"
                   >
                     Delete
                   </button>

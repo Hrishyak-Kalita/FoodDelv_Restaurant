@@ -1,9 +1,9 @@
+import { createUserWithEmailAndPassword } from "firebase/auth";
+import { doc, serverTimestamp, setDoc } from "firebase/firestore";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useRestaurant } from "../contexts/RestaurantContext";
+import { useRestaurant } from "../context/RestaurantContext";
 import { auth, db } from "../firebase";
-import { createUserWithEmailAndPassword } from "firebase/auth";
-import { setDoc, doc, serverTimestamp } from "firebase/firestore";
 
 function RestaurantSignup() {
   const navigate = useNavigate();
@@ -44,43 +44,56 @@ function RestaurantSignup() {
   };
 
   return (
-    <div className="auth-container">
-      <h2>Restaurant Signup</h2>
-      <form onSubmit={handleSignup}>
-        <input
-          type="text"
-          placeholder="Restaurant Name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          required
-        />
-        <input
-          type="email"
-          placeholder="Email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-        />
-        <input
-          type="password"
-          placeholder="Password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          required
-        />
-        <button type="submit">Sign Up</button>
-      </form>
-      <p>
-        Already have an account?{" "}
-        <button
-          type="button"
-          className="link-button"
-          onClick={() => navigate("/login")}
-        >
-          Login
-        </button>
-      </p>
-    </div>
+   <div className="min-h-screen flex items-center justify-center bg-gray-100 px-4">
+  <div className="w-full max-w-md bg-white rounded-lg shadow-lg p-6 sm:p-8">
+    <h2 className="text-2xl sm:text-3xl font-bold mb-6 text-center text-gray-800">Restaurant Signup</h2>
+    
+    <form onSubmit={handleSignup} className="space-y-4">
+      <input
+        type="text"
+        placeholder="Restaurant Name"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        required
+        className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+      />
+      <input
+        type="email"
+        placeholder="Email"
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+        required
+        className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+      />
+      <input
+        type="password"
+        placeholder="Password"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        required
+        className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+      />
+      <button
+        type="submit"
+        className="w-full bg-green-500 text-white py-2 rounded-lg hover:bg-green-600 transition"
+      >
+        Sign Up
+      </button>
+    </form>
+
+    <p className="text-center text-gray-600 mt-4 text-sm sm:text-base">
+      Already have an account?{" "}
+      <button
+        type="button"
+        className="text-blue-500 hover:underline"
+        onClick={() => navigate("/login")}
+      >
+        Login
+      </button>
+    </p>
+  </div>
+</div>
+
   );
 }
 
